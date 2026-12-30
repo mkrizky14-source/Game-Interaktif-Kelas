@@ -5,7 +5,7 @@ Aplikasi kuis kelas interaktif dengan undian kamera ponsel peserta, pilihan gand
 ## Lokasi & Menjalankan Secara Lokal
 
 ```bash
-cd "E:\CODE\Game for SPM\quiz-picker"
+cd "E:\CODE\Game Kuis Interaktif Kelas\quiz-picker"
 npm install
 npm start
 ```
@@ -44,7 +44,7 @@ Penjelasan: Bandung adalah ibu kota Provinsi Jawa Barat.
 Ambil **Token host** dari tombol **Token Python** di layar guru, lalu jalankan:
 
 ```bash
-cd "E:\CODE\Game for SPM\gesture_tracker_python"
+cd "E:\CODE\Game Kuis Interaktif Kelas\gesture_tracker_python"
 python gesture_detector.py <KODE_ROOM> <URL_SERVER> <HOST_TOKEN>
 ```
 
