@@ -1,0 +1,9 @@
+{
+  "name": "quiz-picker-root",
+  "version": "1.0.0",
+  "description": "Root runner for Quiz Picker",
+  "scripts": {
+    "start": "node quiz-picker/server.js",
+    "dev": "node --watch quiz-picker/server.js"
+  }
+}

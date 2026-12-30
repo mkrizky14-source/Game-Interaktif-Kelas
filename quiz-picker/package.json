@@ -1,0 +1,34 @@
+{
+  "name": "quiz-picker",
+  "version": "1.0.0",
+  "description": "Aplikasi Web Interaktif Kuis Kelas dengan Kamera HP & Roulette Picker",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "quiz",
+    "random-picker",
+    "classroom",
+    "socket.io",
+    "face-detection"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "docx": "^9.22.0",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "mammoth": "^1.13.1",
+    "qrcode": "^1.5.3",
+    "selfsigned": "^5.5.0",
+    "socket.io": "^4.7.5",
+    "socket.io-client": "^4.8.3"
+  }
+}

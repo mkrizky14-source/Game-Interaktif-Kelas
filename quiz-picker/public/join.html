@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gabung Kuis - Quiz Picker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Nunito:wght@700;800;900&display=swap">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+</head>
+<body>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <!-- Fullscreen overlay when this student is selected -->
+  <div id="selectedScreen" class="student-selected-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="selectedTitleHeading">
+    <div class="student-selected-inner">
+      <div style="text-align: center;">
+        <span class="badge badge-warning" id="selectedStudentName">Peserta</span>
+        <h2 id="selectedTitleHeading" style="font-size: 1.85rem; font-weight: 900; margin-top: 8px;">Kamu Terpilih</h2>
+        <p style="color: var(--text-muted); font-size: 0.92rem; margin-top: 4px;">
+          Jawab lewat tombol di bawah, bicara via mikrofon, atau maju ke kamera guru dengan isyarat 1 sampai 4 jari.
+        </p>
+      </div>
+
+      <div class="ticket-card" style="--notch-bg: var(--bg-canvas);">
+        <div class="question-ticket-meta">
+          <span class="ticket-header-pill" id="studentQCategory" style="margin-bottom: 0;">SOAL KUIS</span>
+          <button type="button" id="btnMobileSpeakQuestion" class="btn btn-sm" style="background: rgba(43,34,68,0.14); color: var(--ink-on-apricot);">
+            Dengar Soal
+          </button>
+        </div>
+
+        <hr class="ticket-divider">
+
+        <p id="studentQText" class="question-body">Pertanyaan sedang dimuat...</p>
+
+        <div id="studentOptionsContainer" class="student-options-grid" style="margin-top: 14px; display: none;">
+          <button type="button" class="btn-student-option opt-a" id="btnStudentOptA" data-option="A">
+            <span class="opt-badge">A</span>
+            <span id="textStudentOptA">Opsi A</span>
+          </button>
+          <button type="button" class="btn-student-option opt-b" id="btnStudentOptB" data-option="B">
+            <span class="opt-badge">B</span>
+            <span id="textStudentOptB">Opsi B</span>
+          </button>
+          <button type="button" class="btn-student-option opt-c" id="btnStudentOptC" data-option="C">
+            <span class="opt-badge">C</span>
+            <span id="textStudentOptC">Opsi C</span>
+          </button>
+          <button type="button" class="btn-student-option opt-d" id="btnStudentOptD" data-option="D">
+            <span class="opt-badge">D</span>
+            <span id="textStudentOptD">Opsi D</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="well-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+          <label for="inputStudentAnswerText" style="font-size: 0.85rem; font-weight: 700; color: var(--text-well-muted);">Atau ketik / ucapkan jawaban</label>
+          <button type="button" id="btnVoiceInput" class="btn btn-secondary btn-sm mic-btn">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0"/>
+              <path d="M12 18v3"/>
+              <path d="M8 21h8"/>
+            </svg>
+            <span id="voiceBtnLabel">Bicara</span>
+          </button>
+        </div>
+
+        <textarea id="inputStudentAnswerText" rows="2" class="form-textarea" placeholder="Pilih opsi di atas atau tulis jawabanmu..."></textarea>
+
+        <button type="button" id="btnSendAnswer" class="btn btn-apricot btn-block">
+          Kirim Jawaban ke Layar Guru
+        </button>
+      </div>
+
+      <div id="studentAiResultCard" class="ticket-card ticket-card-dark" style="display: none; --notch-bg: var(--bg-canvas);" role="region" aria-label="Hasil evaluasi">
+        <div class="eval-head">
+          <span class="ticket-header-pill" style="background: var(--accent-apricot); color: var(--ink-on-apricot); margin-bottom: 0;">Hasil Evaluasi</span>
+          <span id="studentAiScoreBadge" class="badge badge-online">0/100</span>
+        </div>
+        <p id="studentAiFeedbackMsg" class="eval-feedback"></p>
+        <div id="studentAiFunnyBox" class="eval-comment-strip is-good" style="display: none;">
+          <strong id="studentAiFunnyTitle">Catatan:</strong>
+          <span id="studentAiFunnyText"></span>
+        </div>
+        <hr class="ticket-divider">
+        <div style="font-size: 0.88rem; color: var(--text-well-muted); margin-bottom: 10px;">
+          Kunci jawaban: <strong id="studentModelAnswerText" style="color: var(--text-primary);">-</strong>
+        </div>
+        <button type="button" id="btnMobileSpeakFeedback" class="btn btn-secondary btn-sm btn-block">
+          Dengarkan Ulasan
+        </button>
+      </div>
+
+      <button type="button" id="btnDismissSelected" class="btn btn-secondary btn-block">
+        Kembali ke Lobby
+      </button>
+    </div>
+  </div>
+
+  <main class="student-shell">
+    <header style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+      <a href="/" class="brand-mark">
+        <span class="brand-glyph" aria-hidden="true">
+          <svg class="icon-svg icon-svg-lg" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="5"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+          </svg>
+        </span>
+        <span>
+          <span class="brand-wordmark">Quiz Picker</span>
+          <span class="brand-sub">Sesi ponsel mahasiswa</span>
+        </span>
+      </a>
+    </header>
+
+    <div id="httpsWarningBanner" class="student-alert" style="display: none;" role="alert">
+      <strong style="font-size: 0.92rem; color: var(--text-danger);">HTTPS diperlukan untuk kamera ponsel</strong>
+      <p style="font-size: 0.84rem; color: var(--text-muted);">Buka tautan HTTPS lokal agar browser mengizinkan akses kamera depan.</p>
+      <button type="button" id="btnSwitchToHttps" class="btn btn-apricot btn-sm">Beralih ke HTTPS</button>
+    </div>
+
+    <!-- Step 1: Join Form -->
+    <section id="joinFormSection" class="hero-apricot-card student-card" aria-labelledby="joinTitle">
+      <div>
+        <h1 id="joinTitle" style="font-size: 1.7rem; font-weight: 900; color: var(--ink-on-apricot);">Gabung Sesi</h1>
+        <p style="font-size: 0.92rem; color: var(--subink-on-apricot); margin-top: 4px;">
+          Masukkan kode room yang tampil di proyektor guru dan nama kamu.
+        </p>
+      </div>
+
+      <form id="joinForm" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="form-group">
+          <label for="inputRoomCode" style="color: var(--ink-on-apricot);">Kode Room</label>
+          <input type="text" id="inputRoomCode" class="form-input code-input" placeholder="QUIZ-XXXX" maxlength="15" autocomplete="off" required>
+        </div>
+
+        <div class="form-group">
+          <label for="inputStudentName" style="color: var(--ink-on-apricot);">Nama Mahasiswa</label>
+          <input type="text" id="inputStudentName" class="form-input" placeholder="Nama lengkap atau panggilan" maxlength="40" autocomplete="name" required>
+        </div>
+
+        <button type="submit" id="btnJoinRoom" class="btn btn-on-apricot btn-block" style="min-height: 52px; font-size: 1.05rem;">
+          Gabung ke Sesi
+        </button>
+      </form>
+
+      <p style="font-size: 0.8rem; color: var(--subink-on-apricot); text-align: center;">
+        Kamera depan dikirim ke layar guru selama kamu berada di sesi ini. Kamu bisa mematikannya kapan saja.
+      </p>
+    </section>
+
+    <!-- Step 2: Lobby -->
+    <section id="lobbySection" class="surface-card student-card" style="display: none;" aria-labelledby="lobbyTitle">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <span id="lobbyAvatar" class="avatar avatar-lg avatar-a" aria-hidden="true">?</span>
+        <div style="min-width: 0;">
+          <span class="badge badge-info" id="lobbyRoomBadge">QUIZ-....</span>
+          <h2 id="lobbyTitle" style="font-size: 1.2rem; font-weight: 900; margin-top: 4px;">Kuis Interaktif Kelas</h2>
+          <p id="lobbyStudentName" style="font-size: 0.88rem; color: var(--text-muted);">-</p>
+        </div>
+      </div>
+
+      <div class="camera-box">
+        <video id="cameraPreview" class="camera-video" playsinline webkit-playsinline autoplay muted width="480" height="360"></video>
+        <canvas id="detectionCanvas" class="camera-canvas"></canvas>
+        <div id="faceScanReticle" class="face-scan-reticle"></div>
+
+        <div class="cam-overlay-top">
+          <span id="badgeCameraHud" class="cam-pill">Kamera Aktif</span>
+          <span id="badgeFaceHud" class="cam-pill">Posisikan Wajah</span>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span id="streamFpsLabel" style="font-size: 0.82rem; color: var(--text-muted);">Menyiapkan stream...</span>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btnToggleCamera" class="btn btn-secondary btn-sm">Matikan Kamera</button>
+          <button type="button" id="btnFlipCamera" class="btn btn-secondary btn-sm">Balik</button>
+        </div>
+      </div>
+
+      <div class="well-card student-status-list">
+        <div class="student-status-row">
+          <span style="color: var(--text-well-muted);">Server</span>
+          <span id="statusSocket" class="badge badge-online">Terhubung</span>
+        </div>
+        <div class="student-status-row">
+          <span style="color: var(--text-well-muted);">Kamera</span>
+          <span id="statusCamera" class="badge badge-offline">Mengecek</span>
+        </div>
+        <div class="student-status-row">
+          <span style="color: var(--text-well-muted);">Deteksi wajah</span>
+          <span id="statusFace" class="badge badge-warning">Menunggu</span>
+        </div>
+        <div class="student-status-row">
+          <span style="color: var(--text-well-muted);">Skor saat ini</span>
+          <strong id="studentScoreDisplay" style="color: var(--accent-apricot); font-family: var(--font-display); font-size: 1.05rem;">0 pts</strong>
+        </div>
+      </div>
+
+      <p style="text-align: center; font-size: 0.9rem; color: var(--text-muted);">
+        Menunggu guru memutar roulette kamera.
+      </p>
+
+      <button type="button" id="btnLeaveRoom" class="btn btn-secondary btn-block btn-sm">Keluar Sesi</button>
+    </section>
+  </main>
+
+  <script src="/js/common.js" defer></script>
+  <script src="/js/join.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Layar Guru - Quiz Picker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Nunito:wght@700;800;900&display=swap">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+</head>
+<body>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <div class="host-shell">
+    <header class="host-topbar">
+      <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+        <a href="/" class="brand-glyph" aria-label="Kembali ke beranda Quiz Picker">
+          <svg class="icon-svg icon-svg-lg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="5"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+          </svg>
+        </a>
+        <div style="min-width: 0;">
+          <button type="button" id="btnEditTitle" class="title-edit-btn" title="Klik untuk mengubah judul sesi">
+            <h1 id="quizTitleDisplay">Kuis Interaktif Kelas</h1>
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true" style="opacity: 0.75;">
+              <path d="M12 20h9"/>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+            </svg>
+          </button>
+          <span class="brand-sub" id="connectionSubStatus">Menghubungkan ke server lokal...</span>
+        </div>
+      </div>
+
+      <nav class="host-actions" aria-label="Alat sesi guru">
+        <button type="button" id="btnToggleTeacherCam" class="btn btn-secondary btn-sm">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 11V6a1.5 1.5 0 0 0-3 0v5"/>
+            <path d="M15 11V4.5a1.5 1.5 0 0 0-3 0V11"/>
+            <path d="M12 11V6a1.5 1.5 0 0 0-3 0v8l-1.9-1.9a1.5 1.5 0 0 0-2.1 2.1L9.5 19A5 5 0 0 0 13 20.5h2a5 5 0 0 0 5-5V11a1.5 1.5 0 0 0-2-1.4"/>
+          </svg>
+          Uji Kamera Guru
+        </button>
+        <button type="button" id="btnToggleAiVoice" class="btn btn-secondary btn-sm" aria-pressed="true">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18.5 6a9 9 0 0 1 0 12"/>
+          </svg>
+          <span id="aiVoiceLabel">Narasi: Aktif</span>
+        </button>
+        <button type="button" id="btnOpenQuestionBank" class="btn btn-secondary btn-sm">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 6h13"/>
+            <path d="M8 12h13"/>
+            <path d="M8 18h13"/>
+            <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/>
+            <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/>
+            <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Bank Soal (<span id="qCountBadge">0</span>)</span>
+        </button>
+        <button type="button" id="btnOpenTokenSettings" class="btn btn-secondary btn-sm">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="11" width="16" height="10" rx="2"/>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+          Token Python
+        </button>
+        <button type="button" id="btnSoundToggle" class="btn btn-secondary btn-sm" aria-pressed="true">
+          <span id="soundToggleLabel">Efek: Aktif</span>
+        </button>
+        <button type="button" id="btnFullscreen" class="btn btn-secondary btn-icon" aria-label="Layar penuh" title="Layar penuh">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5"/>
+            <path d="M20 9V4h-5"/>
+            <path d="M4 15v5h5"/>
+            <path d="M20 15v5h-5"/>
+          </svg>
+        </button>
+        <button type="button" id="btnNewSession" class="btn btn-secondary btn-sm">Sesi Baru</button>
+        <button type="button" id="btnEndSession" class="btn btn-danger btn-sm">Akhiri</button>
+      </nav>
+    </header>
+
+    <div class="host-layout">
+      <main class="host-main">
+        <!-- Top Stage: Apricot Session Hero + Camera Roulette Viewport -->
+        <section class="stage-top-grid" aria-label="Panggung undian kamera">
+          <div class="hero-apricot-card session-hero-card">
+            <div class="session-hero-head">
+              <div>
+                <span class="hero-label">Kode Room Aktif</span>
+                <div id="roomCodeDisplay" class="room-code-big">QUIZ-....</div>
+              </div>
+              <div id="heroAvatarStack" class="avatar-stack-pill" aria-label="Peserta online">
+                <span class="avatar-stack-count">0 online</span>
+              </div>
+            </div>
+
+            <div class="session-stats-inline" role="status" aria-live="polite">
+              <span><strong id="activeCount">0</strong>online</span>
+              <span><strong id="eligibleCount">0</strong>kandidat</span>
+              <span><strong id="totalPickedCount">0</strong>terpilih</span>
+            </div>
+
+            <div class="session-hero-bottom">
+              <button type="button" id="btnSpin" class="btn btn-on-apricot btn-spin-hero">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.6-6.3"/>
+                  <path d="M21 3v6h-6"/>
+                </svg>
+                Putar Roulette
+              </button>
+            </div>
+
+            <div class="session-utility-row">
+              <button type="button" id="btnResetEligibility" class="btn btn-sm" style="background: rgba(43,34,68,0.12); color: var(--ink-on-apricot);">Reset Undian</button>
+              <button type="button" id="btnImportList" class="btn btn-sm" style="background: rgba(43,34,68,0.12); color: var(--ink-on-apricot);">Impor Nama</button>
+              <button type="button" id="btnExportHistory" class="btn btn-sm" style="background: rgba(43,34,68,0.12); color: var(--ink-on-apricot);">Ekspor CSV</button>
+            </div>
+          </div>
+
+          <div class="roulette-panel">
+            <div class="roulette-panel-head">
+              <span id="arenaStatusPrompt" class="roulette-prompt">Siap mengacak kamera peserta</span>
+              <span id="rouletteSlotIndex" class="badge badge-warning">Siaga</span>
+            </div>
+
+            <div class="camera-roulette-viewport" id="cameraRouletteViewport">
+              <img id="rouletteCameraImg" class="roulette-camera-img" src="" alt="Pratinjau kamera peserta saat undian" width="640" height="400" style="display: none;">
+
+              <div id="rouletteCameraFallback" class="roulette-camera-fallback">
+                <span class="roulette-fallback-icon" aria-hidden="true">
+                  <svg class="icon-svg icon-svg-lg" viewBox="0 0 24 24">
+                    <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/>
+                    <circle cx="12" cy="12.5" r="3.5"/>
+                  </svg>
+                </span>
+                <div class="roulette-fallback-title">Roulette Kamera</div>
+                <p style="font-size: 0.88rem; max-width: 34ch;">Tekan Putar Roulette untuk mengacak kamera mahasiswa yang aktif di room ini.</p>
+              </div>
+
+              <div class="roulette-cam-hud">
+                <div class="cam-hud-top">
+                  <span class="cam-pill" id="rouletteHudPill">
+                    <span class="status-dot" id="rouletteRecDot"></span>
+                    <span id="rouletteHudStatus">SIAGA</span>
+                  </span>
+                </div>
+                <div class="cam-target-crosshair" id="rouletteCrosshair"></div>
+                <div class="cam-hud-bottom">
+                  <span class="cam-pill" id="rouletteFeedLabel">Kamera ponsel menunggu</span>
+                  <span class="cam-pill">Feed Langsung</span>
+                </div>
+              </div>
+
+              <div id="countdownOverlay" class="countdown-overlay" style="display: none;" role="status" aria-live="assertive">
+                <div id="countdownNumber" class="countdown-number">3</div>
+                <div class="countdown-label">Bersiap...</div>
+              </div>
+            </div>
+
+            <div id="rollingNameDisplay" class="sr-only" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- Active Round Stage (Winner -> Swipe to Teacher Cam + Question Ticket) -->
+        <section id="winnerModal" class="round-stage" style="display: none;" aria-label="Giliran mahasiswa terpilih">
+          <div class="round-header">
+            <div class="winner-ident">
+              <span id="winnerAvatar" class="avatar avatar-lg avatar-e" aria-hidden="true">?</span>
+              <div>
+                <div class="winner-label">Mahasiswa Terpilih</div>
+                <div id="winnerName" class="winner-name">NAMA MAHASISWA</div>
+              </div>
+            </div>
+
+            <div class="timer-panel">
+              <div class="timer-controls-row">
+                <span class="timer-display" id="timerDisplay">00:30</span>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" id="btnStartTimer" class="btn btn-secondary btn-sm">Mulai 30s</button>
+                  <button type="button" id="btnStopTimer" class="btn btn-secondary btn-sm">Jeda</button>
+                </div>
+              </div>
+              <div class="dotted-track" role="progressbar" aria-label="Sisa waktu menjawab" aria-valuemin="0" aria-valuemax="30" aria-valuenow="30" id="timerProgressBar">
+                <div id="timerBarFill" class="dotted-track-fill fill-apricot" style="width: 100%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="round-grid">
+            <!-- Left: Dual-Camera Swipe Viewport + Hold-to-Lock Gesture HUD -->
+            <div class="dual-cam-showcase">
+              <div class="cam-swipe-bar">
+                <div class="segmented" role="tablist" aria-label="Pilih sumber kamera">
+                  <button type="button" role="tab" aria-selected="true" id="tabBtnStudentCam" class="seg-btn active">
+                    1. Kamera Mahasiswa
+                  </button>
+                  <button type="button" role="tab" aria-selected="false" id="tabBtnTeacherCam" class="seg-btn">
+                    2. Kamera Guru
+                  </button>
+                </div>
+                <span id="swipeTransitionIndicator" class="badge badge-info" role="status" aria-live="polite">
+                  <span id="swipeTransitionText">Kamera mahasiswa tampil</span>
+                </span>
+              </div>
+
+              <div class="cam-swipe-viewport" id="camSwipeViewport">
+                <div class="cam-slider-track" id="camSliderTrack">
+                  <!-- Slide 1: Student Phone Camera -->
+                  <div class="cam-slide" id="slideStudentCam">
+                    <div class="slide-cam-box">
+                      <img id="winnerLiveImg" class="winner-camera-img" src="" alt="Kamera ponsel mahasiswa terpilih" width="640" height="480" style="display: none;">
+                      <div id="winnerNoCamFallback" class="cam-fallback-overlay">
+                        <svg class="icon-svg icon-svg-xl" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M3 3l18 18"/>
+                          <path d="M10.6 6h3.9L16 8h2a2 2 0 0 1 2 2v7"/>
+                          <path d="M16 19H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1"/>
+                        </svg>
+                        <span>Kamera ponsel mahasiswa belum aktif</span>
+                      </div>
+                      <div class="cam-overlay-top">
+                        <span class="cam-pill" id="winnerLiveTagPill">Kamera Ponsel</span>
+                      </div>
+                      <div class="cam-overlay-bottom">
+                        <span style="font-size: 0.85rem; font-weight: 800; color: var(--accent-apricot);">Terpilih</span>
+                        <span id="winnerSlideName" style="font-family: var(--font-display); font-weight: 900; font-size: 1rem;">-</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Slide 2: Teacher Webcam + Hand Gesture AI -->
+                  <div class="cam-slide" id="slideTeacherCam">
+                    <div class="slide-cam-box">
+                      <video id="winnerTeacherCamVideo" class="teacher-cam-video" playsinline autoplay muted width="640" height="480"></video>
+                      <canvas id="winnerTeacherHandCanvas" class="teacher-hand-canvas" width="640" height="480"></canvas>
+
+                      <div class="cam-overlay-top">
+                        <span class="cam-pill" id="winnerTeacherCamLiveLabel">Kamera Guru</span>
+                        <span class="cam-pill" id="winnerMediaPipeBadge">Pelacakan Jari</span>
+                      </div>
+
+                      <div id="teacherCamFallback" class="cam-fallback-overlay" style="display: none;">
+                        <svg class="icon-svg icon-svg-xl" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/>
+                          <circle cx="12" cy="12.5" r="3.5"/>
+                        </svg>
+                        <span id="teacherCamFallbackMsg">Menyiapkan webcam laptop guru...</span>
+                        <button type="button" id="btnRetryWinnerCam" class="btn btn-apricot btn-sm">Coba Hubungkan Ulang</button>
+                      </div>
+
+                      <div class="cam-overlay-bottom">
+                        <div class="finger-guide-row">
+                          <button type="button" class="chip-option compact opt-a" data-quick-option="A">1 = A</button>
+                          <button type="button" class="chip-option compact opt-b" data-quick-option="B">2 = B</button>
+                          <button type="button" class="chip-option compact opt-c" data-quick-option="C">3 = C</button>
+                          <button type="button" class="chip-option compact opt-d" data-quick-option="D">4 = D</button>
+                        </div>
+                        <button type="button" id="btnSwitchWinnerTeacherCam" class="btn btn-secondary btn-sm">
+                          Ganti Webcam
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="winnerGestureHudBox" class="gesture-hud-panel">
+                <div class="gesture-hud-top">
+                  <div class="gesture-hud-label">
+                    <span class="gesture-key-circle" id="gestureIconLarge">0</span>
+                    <div>
+                      <span class="gesture-meta-title" id="gestureNameLabel">Pelacakan Gestur Tangan</span>
+                      <span class="gesture-meta-value" id="gestureChoiceLabel">Arahkan 1 sampai 4 jari ke kamera guru</span>
+                    </div>
+                  </div>
+                  <button type="button" id="btnManualLockGesture" class="btn btn-apricot btn-sm" disabled>
+                    Kunci Pilihan
+                  </button>
+                </div>
+                <div class="lock-meta-row">
+                  <span id="gestureLockStatus">Tahan gestur selama 1.5 detik untuk mengunci:</span>
+                  <span id="gestureLockPercent">0%</span>
+                </div>
+                <div class="dotted-track" aria-hidden="true">
+                  <div id="gestureLockFill" class="dotted-track-fill fill-mint"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Perforated Apricot Question Ticket + Options A-D -->
+            <div class="question-column">
+              <div id="stageQuestionCard" class="ticket-card">
+                <div class="question-ticket-meta">
+                  <span class="ticket-header-pill" id="questionCategory" style="margin-bottom: 0;">UMUM</span>
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    <span id="questionPointsBadge" class="badge" style="background: rgba(43,34,68,0.14); color: var(--ink-on-apricot);">Maks 10 pts</span>
+                    <button type="button" id="btnSpeakQuestion" class="btn btn-sm" style="background: rgba(43,34,68,0.14); color: var(--ink-on-apricot);">Bacakan</button>
+                  </div>
+                </div>
+
+                <hr class="ticket-divider">
+
+                <p id="questionBodyText" class="question-body">
+                  Pertanyaan akan tampil di sini saat mahasiswa terpilih.
+                </p>
+
+                <div id="stageOptionsGrid" class="stage-options-grid" style="margin-top: 14px;">
+                  <button type="button" class="stage-option-btn opt-a" id="stagePillA" data-option="A">
+                    <span class="opt-badge">A</span>
+                    <span id="stageOptTextA">Opsi A</span>
+                    <span class="opt-state-label" id="stageStateA"></span>
+                  </button>
+                  <button type="button" class="stage-option-btn opt-b" id="stagePillB" data-option="B">
+                    <span class="opt-badge">B</span>
+                    <span id="stageOptTextB">Opsi B</span>
+                    <span class="opt-state-label" id="stageStateB"></span>
+                  </button>
+                  <button type="button" class="stage-option-btn opt-c" id="stagePillC" data-option="C">
+                    <span class="opt-badge">C</span>
+                    <span id="stageOptTextC">Opsi C</span>
+                    <span class="opt-state-label" id="stageStateC"></span>
+                  </button>
+                  <button type="button" class="stage-option-btn opt-d" id="stagePillD" data-option="D">
+                    <span class="opt-badge">D</span>
+                    <span id="stageOptTextD">Opsi D</span>
+                    <span class="opt-state-label" id="stageStateD"></span>
+                  </button>
+                </div>
+
+                <hr class="ticket-divider">
+
+                <div class="question-footer-actions">
+                  <button type="button" id="btnToggleKeyAnswer" class="btn btn-sm" style="background: rgba(43,34,68,0.14); color: var(--ink-on-apricot);">Lihat Kunci</button>
+                  <button type="button" id="btnChangeQuestion" class="btn btn-sm btn-on-apricot">Ganti Soal</button>
+                </div>
+
+                <div id="keyAnswerBox" class="key-answer-reveal" style="display: none; margin-top: 10px;">
+                  Kunci jawaban: <span id="keyAnswerText">-</span>
+                </div>
+              </div>
+
+              <div class="live-answer-box">
+                <div class="live-answer-head">
+                  <span>Jawaban Masuk</span>
+                  <span id="answerLiveStatus" style="color: var(--accent-apricot);">Menunggu input</span>
+                </div>
+                <div id="studentAnswerContent" class="live-answer-content">
+                  Mahasiswa dapat menekan opsi A sampai D di ponsel, mengklik di layar guru, atau menunjukkan 1 sampai 4 jari.
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" id="btnRunAiCheck" class="btn btn-apricot" style="flex: 1;">
+                  Periksa Jawaban
+                </button>
+                <button type="button" id="btnInputOralAnswer" class="btn btn-secondary">
+                  Catat Lisan
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="aiScoringLoader" class="eval-loader" style="display: none;" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="aiLoaderText">Memeriksa jawaban dan menyiapkan ulasan...</span>
+          </div>
+
+          <!-- Perforated Evaluation Receipt Ticket -->
+          <div id="aiEvalBox" class="ticket-card ticket-card-dark eval-receipt" style="display: none;" role="region" aria-label="Hasil evaluasi jawaban">
+            <div class="eval-head">
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span class="ticket-header-pill" style="background: var(--accent-apricot); color: var(--ink-on-apricot); margin-bottom: 0;">Hasil Evaluasi</span>
+                <span id="aiVerdictBadge" class="badge badge-online">BENAR</span>
+                <span id="aiSourceBadge" class="badge badge-info">Penilaian Otomatis</span>
+                <span id="aiSpeakingWave" class="badge badge-warning" style="display: none;">Membacakan</span>
+              </div>
+              <div class="eval-score-big">
+                <span id="aiScoreNumber">0</span><span style="font-size: 1rem; color: var(--text-well-muted);">/100</span>
+              </div>
+            </div>
+
+            <p id="aiFeedbackText" class="eval-feedback">Ulasan evaluasi tampil di sini.</p>
+
+            <div id="aiFunnyCommentBox" class="eval-comment-strip is-good" style="display: none;">
+              <strong id="aiFunnyTitle">Catatan:</strong>
+              <span id="aiFunnyText"></span>
+            </div>
+
+            <hr class="ticket-divider">
+
+            <div class="eval-footer-bar">
+              <div style="font-size: 0.9rem; color: var(--text-well-muted);">
+                Kunci: <strong id="correctAnswerShowcase" style="color: var(--text-primary);">-</strong>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="btnSpeakAiFeedback" class="btn btn-secondary btn-sm">Bacakan Ulasan</button>
+                <button type="button" id="btnStopAiSpeech" class="btn btn-secondary btn-sm">Hentikan Suara</button>
+                <span style="font-size: 0.88rem; color: var(--text-well-muted);">Saran: <strong id="aiSuggestedPoints" style="color: var(--accent-apricot);">+0 pts</strong></span>
+                <button type="button" id="btnApplyAiScore" class="btn btn-success btn-sm">Terapkan Nilai</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="round-actions-bar">
+            <div class="round-actions-group">
+              <button type="button" id="btnScorePlus10" class="btn btn-success btn-sm">+10 Poin</button>
+              <button type="button" id="btnScorePlus5" class="btn btn-secondary btn-sm">+5 Poin</button>
+              <button type="button" id="btnScoreWrong" class="btn btn-danger btn-sm">0 Poin (Salah)</button>
+            </div>
+            <button type="button" id="btnCloseWinnerModal" class="btn btn-apricot">
+              Lanjut Putaran Berikutnya
+            </button>
+          </div>
+        </section>
+
+        <!-- Participants & Live Camera Gallery -->
+        <section class="surface-card" aria-labelledby="participantsTitle">
+          <div class="section-head">
+            <h2 id="participantsTitle">Peserta & Kamera (<span id="participantHeaderCount">0</span>)</h2>
+
+            <div class="participants-toolbar">
+              <div class="segmented" role="tablist" aria-label="Tampilan peserta">
+                <button type="button" role="tab" aria-selected="true" id="btnViewList" class="seg-btn active">Daftar</button>
+                <button type="button" role="tab" aria-selected="false" id="btnViewGallery" class="seg-btn">Galeri</button>
+              </div>
+
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; color: var(--text-muted); min-height: 44px;">
+                <input type="checkbox" id="chkRepeatPick">
+                Boleh terpilih ulang
+              </label>
+
+              <label for="searchParticipant" class="sr-only">Cari nama peserta</label>
+              <input type="search" id="searchParticipant" class="form-input search-input" placeholder="Cari nama...">
+            </div>
+          </div>
+
+          <div id="participantsGrid" class="participants-list">
+            <div class="empty-state">
+              <strong>Belum ada peserta di room ini</strong>
+              Tampilkan QR Code di panel samping atau klik Impor Nama untuk memasukkan daftar kelas.
+            </div>
+          </div>
+
+          <div id="cameraGalleryGrid" class="camera-gallery-grid" style="display: none;"></div>
+        </section>
+      </main>
+
+      <!-- Right Sidebar -->
+      <aside class="host-sidebar" aria-label="QR bergabung dan riwayat">
+        <section class="surface-card qr-card">
+          <div class="qr-header-row">
+            <h2 style="font-size: 1.05rem; font-weight: 900;">Scan untuk Gabung</h2>
+            <div class="segmented" id="protoSwitchGroup" role="group" aria-label="Protokol tautan bergabung">
+              <button type="button" id="btnProtoHttps" class="seg-btn active">HTTPS</button>
+              <button type="button" id="btnProtoHttp" class="seg-btn">HTTP</button>
+            </div>
+          </div>
+
+          <button type="button" id="qrWrapper" class="qr-expand-btn" aria-label="Perbesar QR Code untuk proyektor">
+            <img id="qrImage" src="" alt="QR Code tautan bergabung sesi kuis" width="188" height="188">
+          </button>
+
+          <div class="join-url-box" id="joinUrlText">Menyiapkan tautan...</div>
+
+          <button type="button" id="btnCopyLink" class="btn btn-secondary btn-block btn-sm">Salin Tautan</button>
+        </section>
+
+        <section class="surface-card">
+          <div class="section-head">
+            <h3>Riwayat Terpilih</h3>
+            <span id="historyBadgeCount" class="badge badge-warning">0</span>
+          </div>
+          <div id="historyList" class="history-list">
+            <div class="empty-state" style="padding: 18px 8px;">
+              <strong>Belum ada riwayat</strong>
+              Hasil setiap putaran roulette akan tercatat di sini.
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <!-- MODAL 1: Bank Soal (Dokumen / Teks / Manual) -->
+  <div id="questionBankModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="qBankTitle">
+    <div class="modal-content modal-lg">
+      <div class="modal-head">
+        <h2 id="qBankTitle">Bank Soal Pilihan Ganda</h2>
+        <button type="button" id="btnCloseQuestionBank" class="btn btn-secondary btn-icon" aria-label="Tutup bank soal">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="well-card" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <h3 style="font-size: 1rem;">Ekspor & Impor Dokumen / Teks</h3>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--text-well-muted); min-height: 44px;">
+            <input type="checkbox" id="chkExportIncludeAnswers" checked>
+            Sertakan kunci & pembahasan
+          </label>
+        </div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" id="btnExportQuestionsDocx" class="btn btn-apricot btn-sm">Unduh .DOCX</button>
+          <button type="button" id="btnExportQuestionsTxt" class="btn btn-secondary btn-sm">Unduh .TXT</button>
+          <button type="button" id="btnCopyQuestionsText" class="btn btn-secondary btn-sm">Salin Teks</button>
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--divider);">
+
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div class="form-group" style="flex: 1; min-width: 220px;">
+            <label for="inputImportQuestionFile">Unggah dokumen soal (.docx, .txt, atau .md, maks 2 MB)</label>
+            <input type="file" id="inputImportQuestionFile" class="form-input" accept=".docx,.txt,.md">
+          </div>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--text-well-muted); min-height: 44px;">
+            <input type="checkbox" id="chkImportReplaceQuestions">
+            Ganti soal lama
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="inputImportQuestionText">Atau tempel teks soal langsung</label>
+          <textarea id="inputImportQuestionText" class="form-textarea" rows="4" placeholder="1. Pertanyaan?&#10;A. Opsi pertama&#10;B. Opsi kedua&#10;C. Opsi ketiga&#10;D. Opsi keempat&#10;Kunci: B&#10;Penjelasan: Alasan singkat"></textarea>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button type="button" id="btnImportQuestionsText" class="btn btn-primary btn-sm">Impor dari Teks</button>
+          <details style="font-size: 0.82rem; color: var(--text-well-muted);">
+            <summary>Lihat contoh format teks</summary>
+            <pre style="margin-top: 6px; padding: 10px; background: var(--bg-canvas); border-radius: var(--radius-sm); white-space: pre-wrap; color: var(--text-primary); font-size: 0.78rem;">1. Protokol web terenkripsi secara default adalah?
+A. HTTP
+B. HTTPS
+C. FTP
+D. Telnet
+Kunci: B
+Kategori: Jaringan
+Poin: 10
+Penjelasan: HTTPS memakai TLS/SSL.</pre>
+          </details>
+        </div>
+
+        <p id="questionIoStatusText" style="font-size: 0.84rem; color: var(--text-well-muted);" role="status" aria-live="polite"></p>
+      </div>
+
+      <form id="addQuestionForm" class="well-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <h3 style="font-size: 1rem;">Tambah Soal Manual</h3>
+        <div class="form-group">
+          <label for="inputNewQText">Teks pertanyaan</label>
+          <input type="text" id="inputNewQText" class="form-input" placeholder="Tulis pertanyaan pilihan ganda..." required>
+        </div>
+
+        <div class="q-grid-2">
+          <div class="form-group">
+            <label for="inputNewQOptA">Opsi A (1 jari)</label>
+            <input type="text" id="inputNewQOptA" class="form-input" placeholder="Pilihan A" required>
+          </div>
+          <div class="form-group">
+            <label for="inputNewQOptB">Opsi B (2 jari)</label>
+            <input type="text" id="inputNewQOptB" class="form-input" placeholder="Pilihan B" required>
+          </div>
+          <div class="form-group">
+            <label for="inputNewQOptC">Opsi C (3 jari)</label>
+            <input type="text" id="inputNewQOptC" class="form-input" placeholder="Pilihan C">
+          </div>
+          <div class="form-group">
+            <label for="inputNewQOptD">Opsi D (4 jari)</label>
+            <input type="text" id="inputNewQOptD" class="form-input" placeholder="Pilihan D">
+          </div>
+        </div>
+
+        <div class="q-grid-3">
+          <div class="form-group">
+            <label for="inputNewQKeySelect">Kunci benar</label>
+            <select id="inputNewQKeySelect" class="form-select">
+              <option value="A">Pilihan A</option>
+              <option value="B" selected>Pilihan B</option>
+              <option value="C">Pilihan C</option>
+              <option value="D">Pilihan D</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="inputNewQCategory">Kategori</label>
+            <input type="text" id="inputNewQCategory" class="form-input" placeholder="Contoh: Algoritma">
+          </div>
+          <div class="form-group">
+            <label for="inputNewQPoints">Bobot poin</label>
+            <input type="number" id="inputNewQPoints" class="form-input" value="10" min="1" max="100">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="inputNewQExplanation">Penjelasan kunci (opsional)</label>
+          <input type="text" id="inputNewQExplanation" class="form-input" placeholder="Penjelasan singkat mengapa jawaban tersebut benar">
+        </div>
+
+        <button type="submit" id="btnAddQuestionBtn" class="btn btn-primary">Simpan ke Bank Soal</button>
+      </form>
+
+      <div>
+        <h3 style="font-size: 1rem; margin-bottom: 10px;">Daftar Soal (<span id="qCountModal">0</span>)</h3>
+        <div id="questionBankList" class="q-bank-list"></div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" id="btnDownloadQuestionTemplate" class="btn btn-secondary btn-sm">Unduh Template (.TXT)</button>
+          <button type="button" id="btnClearAllQuestions" class="btn btn-danger btn-sm">Kosongkan Soal</button>
+        </div>
+        <button type="button" id="btnDoneQuestions" class="btn btn-success btn-sm">Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Token Kontroler Gestur Python -->
+  <div id="tokenSettingsModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="tokenSettingsTitle">
+    <div class="modal-content modal-sm">
+      <div class="modal-head">
+        <h2 id="tokenSettingsTitle">Token Kontroler Gestur Python</h2>
+        <button type="button" id="btnCloseTokenSettings" class="btn btn-secondary btn-icon" aria-label="Tutup token Python">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <p style="font-size: 0.9rem; color: var(--text-muted);">
+        Aplikasi ini menilai pilihan ganda otomatis tanpa API key. Gunakan token ini hanya jika Anda menjalankan skrip opsional <code>gesture_detector.py</code> di laptop guru.
+      </p>
+
+      <div class="well-card" style="display: flex; flex-direction: column; gap: 8px;">
+        <label for="inputHostTokenDisplay" style="font-size: 0.82rem; font-weight: 700; color: var(--text-well-muted);">Token host sesi ini</label>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <input type="password" id="inputHostTokenDisplay" class="form-input" readonly style="flex: 1; min-width: 160px;" autocomplete="off">
+          <button type="button" id="btnCopyHostToken" class="btn btn-apricot btn-sm">Salin Token</button>
+        </div>
+        <span style="font-size: 0.78rem; color: var(--text-well-muted);">Jangan bagikan token ini ke mahasiswa. Perintah: <code>python gesture_detector.py &lt;ROOM&gt; &lt;URL&gt; &lt;TOKEN&gt;</code></span>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btnCancelTokenSettings" class="btn btn-secondary btn-sm">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Input Jawaban Lisan -->
+  <div id="oralAnswerModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="oralTitle">
+    <div class="modal-content modal-sm">
+      <div class="modal-head">
+        <h2 id="oralTitle">Catat Jawaban Lisan</h2>
+        <button type="button" id="btnCancelOral" class="btn btn-secondary btn-icon" aria-label="Tutup input jawaban lisan">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="form-group">
+        <label for="oralAnswerInput">Intisari jawaban yang diucapkan mahasiswa</label>
+        <textarea id="oralAnswerInput" class="form-textarea" rows="4" placeholder="Ketik pilihan atau penjelasan mahasiswa..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelOralSecondary" class="btn btn-secondary btn-sm">Batal</button>
+        <button type="button" id="btnSubmitOral" class="btn btn-apricot btn-sm">Simpan & Periksa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Perbesar QR Code -->
+  <div id="qrModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-content modal-sm" style="text-align: center;">
+      <div class="modal-head">
+        <h2 id="qrModalTitle">Scan untuk Bergabung</h2>
+        <button type="button" id="btnCloseQrModal" class="btn btn-secondary btn-icon" aria-label="Tutup layar QR">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="qr-large-frame">
+        <img id="qrImageLarge" src="" alt="QR Code besar untuk bergabung" width="300" height="300">
+      </div>
+      <div style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 900; color: var(--accent-apricot);">
+        Kode Room: <span id="modalRoomCode">QUIZ-....</span>
+      </div>
+      <div id="modalJoinUrl" class="join-url-box"></div>
+      <p style="font-size: 0.82rem; color: var(--text-muted); text-align: left;">
+        Pada koneksi HTTPS lokal, jika ponsel menampilkan peringatan sertifikat, pilih Lanjutan lalu Lanjutkan ke situs agar izin kamera terbuka.
+      </p>
+    </div>
+  </div>
+
+  <!-- MODAL 5: Periksa Kamera Mahasiswa -->
+  <div id="inspectCameraModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="inspectStudentTitle">
+    <div class="modal-content modal-sm">
+      <div class="modal-head">
+        <h2 id="inspectStudentTitle">Kamera Mahasiswa</h2>
+        <button type="button" id="btnCloseInspectModal" class="btn btn-secondary btn-icon" aria-label="Tutup preview kamera">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="slide-cam-box" style="border-radius: var(--radius-md); border: 1px solid var(--border-control-well);">
+        <img id="inspectCameraImg" class="winner-camera-img" src="" alt="Siaran langsung kamera mahasiswa" width="640" height="480" style="display: none;">
+        <div id="inspectNoCamMsg" class="cam-fallback-overlay" style="display: none;">
+          <span>Kamera mahasiswa sedang tidak mengirim gambar.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: Impor Daftar Mahasiswa -->
+  <div id="importModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <div class="modal-content modal-sm">
+      <div class="modal-head">
+        <h2 id="importTitle">Impor Daftar Mahasiswa</h2>
+        <button type="button" id="btnCloseImportModal" class="btn btn-secondary btn-icon" aria-label="Tutup impor daftar">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="form-group">
+        <label for="importTextarea">Satu nama per baris (langsung tersimpan di server sesi)</label>
+        <textarea id="importTextarea" class="form-textarea" rows="7" placeholder="Masukkan satu nama per baris..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelImport" class="btn btn-secondary btn-sm">Batal</button>
+        <button type="button" id="btnSubmitImport" class="btn btn-apricot btn-sm">Impor ke Sesi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: Uji Coba Kamera Guru & Gestur Tangan -->
+  <div id="teacherCamTestModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="testCamModalTitle">
+    <div class="modal-content modal-lg">
+      <div class="modal-head">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <h2 id="testCamModalTitle">Uji Kamera Guru & Gestur Tangan</h2>
+          <span id="testCamStatusBadge" class="badge badge-info">Menyiapkan</span>
+        </div>
+        <button type="button" id="btnCloseTeacherTestModal" class="btn btn-secondary btn-icon" aria-label="Tutup uji kamera guru">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="finger-guide-row">
+        <button type="button" class="chip-option opt-a" data-quick-option="A">1 Jari = A</button>
+        <button type="button" class="chip-option opt-b" data-quick-option="B">2 Jari = B</button>
+        <button type="button" class="chip-option opt-c" data-quick-option="C">3 Jari = C</button>
+        <button type="button" class="chip-option opt-d" data-quick-option="D">4 Jari = D</button>
+      </div>
+
+      <div class="teacher-test-workspace">
+        <div class="teacher-test-viewport">
+          <video id="testCamVideo" class="teacher-cam-video" playsinline autoplay muted width="640" height="480"></video>
+          <canvas id="testHandCanvas" class="teacher-hand-canvas" width="640" height="480"></canvas>
+          <div class="cam-overlay-top">
+            <span class="cam-pill" id="testCamLiveLabel">Webcam Guru</span>
+          </div>
+          <div id="testCamFallbackMsg" class="cam-fallback-overlay" style="display: none;">
+            <span id="testCamErrorText">Membuka webcam laptop...</span>
+            <button type="button" id="btnRetryTestCam" class="btn btn-apricot btn-sm">Coba Lagi</button>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="well-card" style="display: flex; align-items: center; gap: 12px;">
+            <span class="gesture-key-circle" id="testGestureIcon">0</span>
+            <div>
+              <span class="gesture-meta-title" id="testGestureName">Deteksi Jari</span>
+              <span class="gesture-meta-value" id="testGestureChoice">Arahkan tangan ke webcam</span>
+            </div>
+          </div>
+
+          <div class="well-card" style="display: flex; flex-direction: column; gap: 8px;">
+            <div class="lock-meta-row">
+              <span id="testLockStatus">Tahan gestur 1.5 detik untuk mengunci:</span>
+              <span id="testLockPercent">0%</span>
+            </div>
+            <div class="dotted-track" aria-hidden="true">
+              <div id="testLockFill" class="dotted-track-fill fill-lavender"></div>
+            </div>
+          </div>
+
+          <p style="font-size: 0.84rem; color: var(--text-muted);">
+            Gunakan ruangan terang. Jika webcam gagal dibuka lewat IP HTTP, akses dashboard guru melalui <code>http://localhost:3000/host.html</code> atau port HTTPS 3443.
+          </p>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btnSwitchTestCam" class="btn btn-secondary btn-sm">Ganti Webcam</button>
+            <button type="button" id="btnDoneTeacherTest" class="btn btn-apricot btn-sm">Selesai Uji</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: Kode Akses Guru (hanya tampil jika HOST_ACCESS_CODE diset di server publik) -->
+  <div id="hostAccessModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="hostAccessTitle">
+    <div class="modal-content modal-sm">
+      <div class="modal-head">
+        <h2 id="hostAccessTitle">Verifikasi Kode Akses Guru</h2>
+      </div>
+      <p style="font-size: 0.9rem; color: var(--text-muted);">
+        Server ini dilindungi kode akses guru agar hanya pengajar yang dapat membuka sesi baru.
+      </p>
+      <form id="hostAccessForm" style="display: flex; flex-direction: column; gap: 12px;">
+        <div class="form-group">
+          <label for="inputHostAccessCode">Kode akses guru</label>
+          <input type="password" id="inputHostAccessCode" class="form-input" placeholder="Masukkan kode akses" required autocomplete="off">
+        </div>
+        <p id="hostAccessErrorText" style="font-size: 0.84rem; color: var(--text-danger);" role="status" aria-live="polite"></p>
+        <div class="modal-footer">
+          <button type="submit" id="btnSubmitHostAccess" class="btn btn-apricot btn-sm">Buka Sesi Guru</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/common.js" defer></script>
+  <script src="/js/host.js" defer></script>
+</body>
+</html>
