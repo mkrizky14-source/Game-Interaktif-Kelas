@@ -2,20 +2,57 @@
 
 Aplikasi kuis kelas interaktif berbasis web dengan undian kamera ponsel peserta, soal pilihan ganda A sampai D, deteksi gestur jari di kamera guru, impor/ekspor soal lewat dokumen (`.docx`, `.txt`, `.md`) atau teks, serta penilaian otomatis tanpa API key.
 
+Mendukung dua mode jalankan tanpa ubah kode:
+1. **Cloudflare Workers + SQLite Durable Objects** (siap deploy langsung dari repo ini, paket gratis tanpa kartu kredit).
+2. **Server Node.js Lokal / Docker / Google Cloud Run** (`quiz-picker/server.js`).
+
 ## Struktur Proyek
 
 ```text
 .
-├── quiz-picker/              # Aplikasi web utama (Express + Socket.IO)
-│   ├── server.js             # Server HTTP/HTTPS, Socket.IO, auth host, penilaian
-│   ├── lib/question-io.js    # Parser & pembuat file soal .docx / .txt
-│   ├── public/               # Halaman web (index.html, host.html, join.html)
-│   ├── Dockerfile            # Konfigurasi container untuk Google Cloud Run
+├── worker/
+│   ├── index.js              # Cloudflare Worker + Durable Object (QuizRoom SQLite + WebSocket)
+│   └── quiz-core.js          # Logika penilaian otomatis & ekspor/impor .docx/.txt (ESM)
+├── wrangler.jsonc            # Konfigurasi Cloudflare Workers + Static Assets + Durable Object
+├── quiz-picker/              # Server Node.js / Docker (LAN kelas & Cloud Run)
+│   ├── server.js             # Express + Socket.IO + auth host + HTTPS lokal
+│   ├── lib/question-io.js    # Parser & pembuat file soal .docx / .txt (CommonJS)
+│   ├── public/               # Frontend (index.html, host.html, join.html, js/realtime.js)
+│   ├── Dockerfile            # Konfigurasi container Google Cloud Run
 │   └── .env.example          # Contoh variabel environment produksi
-├── gesture_tracker_python/   # Skrip opsional deteksi gestur Python (OpenCV + MediaPipe)
-├── package.json              # Runner dari folder root
-└── start.bat                 # Pintasan menjalankan server di Windows
+├── gesture_tracker_python/   # Skrip opsional deteksi gestur Python (khusus mode lokal Node.js)
+├── package.json              # Script root (lokal & Cloudflare Wrangler)
+└── start.bat                 # Pintasan menjalankan server lokal di Windows
 ```
+
+## Deploy ke Cloudflare Workers (Dari Repo Root)
+
+Repo ini sudah memiliki `wrangler.jsonc` dan `worker/index.js` di root.
+
+### Lewat Dashboard Cloudflare
+1. Buka **Cloudflare Dashboard > Workers & Pages > Create > Workers > Connect GitHub** (pilih repo `Game-Interaktif-Kelas`).
+2. Pengaturan build:
+   - **Root directory:** biarkan kosong (root repo `/`)
+   - **Build command:** *(kosongkan)*
+   - **Deploy command:** `npx wrangler deploy`
+3. Klik **Save and Deploy**.
+4. Setelah aktif, masuk ke **Settings > Variables and Secrets**, lalu tambahkan secret:
+   - `HOST_ACCESS_CODE` = kode rahasia panjang khusus guru (disarankan agar hanya guru yang dapat membuat room baru).
+   - *(Opsional)* `PUBLIC_URL` = URL resmi Worker Anda tanpa garis miring di akhir.
+
+### Lewat CLI (Lokal)
+
+```bash
+npm install
+npx wrangler login
+npx wrangler secret put HOST_ACCESS_CODE
+npm run cf:deploy
+```
+
+Catatan penting Cloudflare Workers Free Plan:
+- Menggunakan **SQLite-backed Durable Objects** (`new_sqlite_classes`) yang tersedia di Workers Free plan (`100.000` request/pesan WebSocket per hari).
+- Agar hemat kuota pesan, mode Cloudflare otomatis menurunkan laju kirim frame kamera mahasiswa (`2.5 detik` saat menunggu di lobby, `0.45 detik` saat mahasiswa sedang terpilih).
+- Deteksi gestur jari **di browser guru** (`host.html`) bekerja penuh di Cloudflare. Skrip opsional `gesture_tracker_python/` hanya untuk mode lokal Node.js (`Socket.IO`).
 
 ## Fitur Utama
 
@@ -28,9 +65,8 @@ Aplikasi kuis kelas interaktif berbasis web dengan undian kamera ponsel peserta,
 - **Bank Soal Dokumen & Teks**: Dimulai kosong (`0` soal) agar langsung sesuai mata kuliah. Mendukung **Unduh Template (.TXT)**, **Ekspor** (`.docx`, `.txt`, salin teks; dengan opsi tanpa kunci jawaban), serta **Impor** (`.docx`, `.txt`, `.md`, tempel teks, atau tambah manual).
 - **Penilaian Otomatis Tanpa API Key**: Memeriksa jawaban pilihan ganda A sampai D secara deterministik (huruf opsi, isyarat jari, angka `"satu"` sampai `"empat"`, atau kata kunci pembeda).
 - **Ekspor Hasil Skor CSV**: Hasil nilai peserta dapat diunduh sebagai file CSV (UTF-8 BOM, aman terhadap formula injection).
-- **Kontroler Gestur Python (Opsional)**: Alternatif deteksi jari desktop di `gesture_tracker_python/`.
 
-## Cara Menjalankan di Lokal
+## Cara Menjalankan di Lokal (Node.js LAN)
 
 Pastikan Node.js `>= 20` sudah terpasang.
 
@@ -45,44 +81,10 @@ Di Windows, Anda juga dapat menjalankan `start.bat` dari folder root.
 - **Layar Guru (Laptop/Proyektor):** `http://127.0.0.1:3000/host.html` (pakai `127.0.0.1` bila `localhost:3000` dipakai aplikasi lain, atau jalankan dengan `PORT=3050 npm start`)
 - **Ponsel Mahasiswa (HTTPS lokal untuk izin kamera):** `https://<IP-LAPTOP>:3443/join.html`
 
-> Pada HTTPS lokal dengan sertifikat self-signed, browser ponsel biasanya menampilkan peringatan sertifikat sekali. Pilih **Lanjutan** lalu **Lanjutkan ke situs** agar izin kamera dapat dibuka.
-
-## Kontroler Gestur Python (Opsional)
-
-Salin **Token host** dari tombol **Token Python** di layar guru, lalu jalankan:
-
-```bash
-cd gesture_tracker_python
-pip install -r requirements.txt
-python gesture_detector.py <KODE_ROOM> <URL_SERVER> <HOST_TOKEN>
-```
-
-## Deploy ke Google Cloud Run
-
-Detail konfigurasi produksi tersedia di [quiz-picker/README.md](quiz-picker/README.md). Ringkasan perintah deploy:
-
-```bash
-gcloud run deploy quiz-picker \
-  --source ./quiz-picker \
-  --region asia-southeast2 \
-  --allow-unauthenticated \
-  --min-instances=0 \
-  --max-instances=1 \
-  --cpu=1 \
-  --memory=512Mi \
-  --session-affinity \
-  --timeout=3600 \
-  --set-env-vars="NODE_ENV=production,HOST_ACCESS_CODE=GANTI_DENGAN_KODE_RAHASIA_PANJANG"
-```
-
-Catatan penting untuk produksi:
-- Wajib isi `HOST_ACCESS_CODE` agar hanya guru yang dapat membuat room baru.
-- Gunakan `--max-instances=1` karena data sesi disimpan di memori server (restart container mereset room aktif).
-- Google Cloud Run tetap mewajibkan Billing Account meskipun memiliki kuota gratis bulanan; aktifkan Budget Alert (misalnya pada $1) dan tutup tab sesi setelah kelas selesai.
-
 ## Keamanan
 
-- **Otorisasi host**: Semua aksi guru dan endpoint dokumen dilindungi `hostToken` SHA-256 (`crypto.timingSafeEqual`).
+- **Otorisasi host**: Semua aksi guru dan endpoint dokumen dilindungi `hostToken` SHA-256 (perbandingan constant-time).
+- **Kunci akses guru**: Env/secret `HOST_ACCESS_CODE` mengunci pembuatan room baru pada server publik.
 - **Kunci jawaban tersembunyi**: `keyAnswer` dan `explanation` dihapus dari seluruh data yang dikirim ke HP mahasiswa hingga jawaban selesai dinilai.
 - **Privasi kamera**: Frame kamera mahasiswa hanya diteruskan ke layar guru (tidak dikirim ke sesama mahasiswa dan tidak direkam).
-- **Proteksi web**: `helmet` (CSP, `frame-ancestors 'none'`), `express-rate-limit`, validasi origin WebSocket, validasi URL QR, serta TTL room 6 jam.
+- **Header & validasi**: CSP ketat, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, validasi origin WebSocket, validasi URL QR, batas ukuran frame/dokumen, serta TTL room 6 jam.

@@ -1,11 +1,15 @@
 // Student mobile controller: camera streaming, face check, multiple choice, and voice input.
 
-const socket = io();
+const socket = createQuizSocket();
 
 const state = {
   roomCode: '',
+  participantId: '',
   studentName: '',
   score: 0,
+  transport: 'detecting',
+  lobbyFrameMs: 250,
+  winnerFrameMs: 150,
   isCameraActive: false,
   isFaceDetected: false,
   mediaStream: null,
@@ -90,6 +94,16 @@ async function initStudentPage() {
 
   const savedName = localStorage.getItem('quiz_student_name');
   if (savedName) dom.inputStudentName.value = savedName;
+
+  try {
+    const hRes = await fetch('/api/health', { cache: 'no-store' });
+    if (hRes.ok) {
+      const health = await hRes.json();
+      if (health.transport) state.transport = health.transport;
+      if (Number(health.recommendedLobbyFrameMs) >= 150) state.lobbyFrameMs = Number(health.recommendedLobbyFrameMs);
+      if (Number(health.recommendedWinnerFrameMs) >= 120) state.winnerFrameMs = Number(health.recommendedWinnerFrameMs);
+    }
+  } catch (_) {}
 
   const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
   if (!window.isSecureContext && location.protocol === 'http:' && !isLocalhost) {
@@ -180,7 +194,7 @@ dom.joinForm.addEventListener('submit', async (e) => {
     dom.inputStudentName.focus();
     return;
   }
-  if (!socket.connected) {
+  if (socket.mode === 'socket.io' && !socket.connected) {
     showToast('Belum terhubung ke server. Coba lagi sebentar.', 'error');
     return;
   }
@@ -209,6 +223,7 @@ dom.joinForm.addEventListener('submit', async (e) => {
       }
 
       state.roomCode = roomCode;
+      state.participantId = response.participant?.id || '';
       state.studentName = studentName;
       state.score = Number(response.participant?.score) || 0;
       localStorage.setItem('quiz_student_name', studentName);
@@ -339,7 +354,7 @@ function startVideoStreamLoop() {
     state.streamingTimer = setTimeout(() => {
       sendFrameToHost();
       schedule();
-    }, state.isWinner ? 150 : 250);
+    }, state.isWinner ? state.winnerFrameMs : state.lobbyFrameMs);
   }
   schedule();
 }
@@ -561,7 +576,7 @@ function submitAnswerToServer(chosenOption) {
 
 socket.on('ai_evaluation_result', (data) => {
   // Only react if this student is the active winner for the round.
-  if (!state.isWinner && data?.studentId !== socket.id) return;
+  if (!state.isWinner && data?.studentId !== state.participantId && data?.studentId !== socket.id) return;
   const evaluation = data?.evaluation;
   if (!evaluation) return;
 

@@ -4,6 +4,16 @@
   "description": "Root runner for Quiz Picker",
   "scripts": {
     "start": "node quiz-picker/server.js",
-    "dev": "node --watch quiz-picker/server.js"
+    "dev": "node --watch quiz-picker/server.js",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "docx": "^9.23.0",
+    "mammoth": "^1.13.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

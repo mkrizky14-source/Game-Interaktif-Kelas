@@ -1,5 +1,7 @@
 node_modules/
 quiz-picker/node_modules/
+.wrangler/
+dist-check/
 
 .env
 .env.*

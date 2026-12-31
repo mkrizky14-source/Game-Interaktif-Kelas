@@ -1,6 +1,6 @@
 // Host dashboard controller for projector/TV view, roulette, gesture cam, and automatic grading.
 
-const socket = io();
+const socket = createQuizSocket();
 
 const state = {
   roomCode: '',
@@ -343,9 +343,11 @@ function registerHostRoom(accessCodeOverride, allowRetryFresh = true) {
 
       dom.roomCodeDisplay.textContent = state.roomCode;
       dom.modalRoomCode.textContent = state.roomCode;
-      dom.connectionSubStatus.textContent = state.networkInfo?.isProduction
-        ? 'Terhubung ke server cloud'
-        : 'Terhubung ke server lokal';
+      dom.connectionSubStatus.textContent = state.networkInfo?.transport === 'cloudflare-do'
+        ? 'Terhubung ke Cloudflare'
+        : state.networkInfo?.isProduction
+          ? 'Terhubung ke server cloud'
+          : 'Terhubung ke server lokal';
 
       state.questions = response.room.questions || [];
       state.participants = response.room.participants || [];
@@ -388,6 +390,9 @@ async function initHostSession() {
     if (state.networkInfo?.isProduction && dom.protoSwitchGroup) {
       dom.protoSwitchGroup.style.display = 'none';
     }
+    if (state.networkInfo?.transport === 'cloudflare-do' && dom.btnOpenTokenSettings) {
+      dom.btnOpenTokenSettings.style.display = 'none';
+    }
   } catch (err) {
     console.warn('Info server belum tersedia:', err);
   }
@@ -396,9 +401,11 @@ async function initHostSession() {
 }
 
 socket.on('connect', () => {
-  dom.connectionSubStatus.textContent = state.networkInfo?.isProduction
-    ? 'Terhubung ke server cloud'
-    : 'Terhubung ke server lokal';
+  dom.connectionSubStatus.textContent = state.networkInfo?.transport === 'cloudflare-do'
+    ? 'Terhubung ke Cloudflare'
+    : state.networkInfo?.isProduction
+      ? 'Terhubung ke server cloud'
+      : 'Terhubung ke server lokal';
   if (state.roomCode) registerHostRoom();
 });
 
