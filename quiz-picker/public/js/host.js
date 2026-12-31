@@ -957,7 +957,7 @@ document.querySelectorAll('[data-quick-option]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const letter = btn.getAttribute('data-quick-option');
     if (!letter) return;
-    if (gestureState.targetMode === 'test') {
+    if (gestureState.targetMode === 'test' || dom.teacherCamTestModal.style.display === 'flex') {
       handleTestGesture({
         option: letter,
         fingers: { A: 1, B: 2, C: 3, D: 4 }[letter],
@@ -1894,13 +1894,19 @@ const gestureState = {
   targetMode: null, // 'winner' | 'test' | null
   active: false,
   stream: null,
-  hands: null,
+  landmarker: null,
+  delegate: '',
   mediaPipeLoading: false,
   mediaPipeFailed: false,
   videoDevices: [],
   deviceIndex: 0,
   animFrameId: null,
-  isSendingFrame: false,
+  lastVideoTime: -1,
+  lastTimestampMs: 0,
+  consecutiveErrors: 0,
+  recentOptions: [],
+  lastSeenOptionAt: 0,
+  testLastSeenOptionAt: 0,
   currentOption: null,
   currentFingers: 0,
   holdStartTime: null,
@@ -2034,6 +2040,10 @@ async function startWinnerTeacherCamera() {
 
   dom.teacherCamFallback.style.display = 'flex';
   dom.teacherCamFallbackMsg.textContent = 'Menghubungkan ke webcam laptop guru...';
+  dom.btnRetryWinnerCam.style.display = 'none';
+
+  // Warm up HandLandmarker in parallel while waiting for camera permission.
+  initMediaPipeHands();
 
   try {
     stopActiveCamera();
@@ -2045,12 +2055,16 @@ async function startWinnerTeacherCamera() {
     await attachStreamToVideo(dom.winnerTeacherCamVideo, gestureState.stream);
     dom.teacherCamFallback.style.display = 'none';
     dom.winnerTeacherCamLiveLabel.textContent = 'Kamera Guru';
-    initMediaPipeHands();
+    if (gestureState.landmarker) {
+      setGestureStatusBadge(`Deteksi Jari Aktif (${gestureState.delegate || 'OK'})`, 'badge-online');
+      startCameraProcessingLoop();
+    }
     return true;
   } catch (err) {
     const msg = getWebcamErrorMessage(err);
     dom.teacherCamFallback.style.display = 'flex';
     dom.teacherCamFallbackMsg.textContent = msg;
+    dom.btnRetryWinnerCam.style.display = 'inline-flex';
     return false;
   }
 }
@@ -2105,8 +2119,12 @@ async function startTestCameraStream() {
 
   dom.testCamFallbackMsg.style.display = 'flex';
   dom.testCamErrorText.textContent = 'Membuka webcam laptop...';
+  dom.btnRetryTestCam.style.display = 'none';
   dom.testCamStatusBadge.textContent = 'Menghubungkan';
   dom.testCamStatusBadge.className = 'badge badge-info';
+
+  // Warm up HandLandmarker in parallel while waiting for camera permission.
+  initMediaPipeHands();
 
   try {
     stopActiveCamera();
@@ -2116,14 +2134,21 @@ async function startTestCameraStream() {
     gestureState.targetMode = 'test';
     await attachStreamToVideo(dom.testCamVideo, gestureState.stream);
     dom.testCamFallbackMsg.style.display = 'none';
-    dom.testCamStatusBadge.textContent = 'Webcam Aktif';
-    dom.testCamStatusBadge.className = 'badge badge-online';
-    initMediaPipeHands();
+    if (gestureState.landmarker) {
+      setGestureStatusBadge(`Deteksi Jari Aktif (${gestureState.delegate || 'OK'})`, 'badge-online');
+      startCameraProcessingLoop();
+    } else if (gestureState.mediaPipeLoading) {
+      setGestureStatusBadge('Memuat model jari...', 'badge-info');
+    } else {
+      dom.testCamStatusBadge.textContent = 'Webcam Aktif';
+      dom.testCamStatusBadge.className = 'badge badge-online';
+    }
   } catch (err) {
     const msg = getWebcamErrorMessage(err);
     dom.testCamFallbackMsg.style.display = 'flex';
     dom.testCamErrorText.textContent = msg;
-    dom.testCamStatusBadge.textContent = 'Gagal';
+    dom.btnRetryTestCam.style.display = 'inline-flex';
+    dom.testCamStatusBadge.textContent = 'Kamera sibuk / gagal';
     dom.testCamStatusBadge.className = 'badge badge-error';
   }
 }
@@ -2150,91 +2175,123 @@ function stopActiveCamera() {
   });
   gestureState.active = false;
   gestureState.targetMode = null;
-  gestureState.isSendingFrame = false;
+  gestureState.lastVideoTime = -1;
+  gestureState.recentOptions = [];
+  gestureState.consecutiveErrors = 0;
 }
 
-// Lazy load MediaPipe Hands only when camera opens (keeps initial page paint unblocked)
-function loadMediaPipeScript() {
-  if (typeof window.Hands !== 'undefined') return Promise.resolve(true);
-  if (gestureState.mediaPipeFailed) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const existing = document.querySelector('script[data-mediapipe-hands]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(typeof window.Hands !== 'undefined'));
-      existing.addEventListener('error', () => resolve(false));
-      return;
+const MEDIAPIPE_VISION_VERSION = '1.5.0';
+const MEDIAPIPE_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/vision_bundle.mjs`;
+const MEDIAPIPE_WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/wasm`;
+const MEDIAPIPE_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+function setGestureStatusBadge(text, badgeClass = 'badge-info') {
+  if (dom.winnerMediaPipeBadge) {
+    dom.winnerMediaPipeBadge.textContent = text;
+  }
+  if (gestureState.targetMode === 'test' && dom.testCamStatusBadge) {
+    dom.testCamStatusBadge.textContent = text;
+    dom.testCamStatusBadge.className = `badge ${badgeClass}`;
+  }
+}
+
+async function createHandLandmarkerInstance() {
+  const visionModule = await import(MEDIAPIPE_BUNDLE_URL);
+  const { FilesetResolver, HandLandmarker } = visionModule;
+  const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+
+  // Prefer GPU acceleration; fall back to CPU automatically for older classroom GPUs / WebGL restrictions.
+  for (const delegate of ['GPU', 'CPU']) {
+    try {
+      const instance = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: MEDIAPIPE_MODEL_URL,
+          delegate
+        },
+        runningMode: 'VIDEO',
+        numHands: 1,
+        minHandDetectionConfidence: 0.55,
+        minHandPresenceConfidence: 0.55,
+        minTrackingConfidence: 0.5
+      });
+      gestureState.delegate = delegate;
+      return instance;
+    } catch (delegateErr) {
+      console.warn(`[HandLandmarker] Delegate ${delegate} gagal:`, delegateErr?.message || delegateErr);
+      if (delegate === 'CPU') throw delegateErr;
     }
-    const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js';
-    script.crossOrigin = 'anonymous';
-    script.defer = true;
-    script.setAttribute('data-mediapipe-hands', 'true');
-    const timeout = setTimeout(() => resolve(false), 12000);
-    script.onload = () => {
-      clearTimeout(timeout);
-      resolve(typeof window.Hands !== 'undefined');
-    };
-    script.onerror = () => {
-      clearTimeout(timeout);
-      gestureState.mediaPipeFailed = true;
-      resolve(false);
-    };
-    document.head.appendChild(script);
-  });
+  }
+  throw new Error('Tidak ada delegate HandLandmarker yang berhasil.');
 }
 
+// Lazy load @mediapipe/tasks-vision HandLandmarker only when teacher camera opens.
 async function initMediaPipeHands() {
-  if (gestureState.hands) {
-    dom.winnerMediaPipeBadge.textContent = 'Deteksi Jari Aktif';
+  if (gestureState.landmarker) {
+    setGestureStatusBadge(`Deteksi Jari Aktif (${gestureState.delegate || 'OK'})`, 'badge-online');
     startCameraProcessingLoop();
     return;
   }
-  if (gestureState.mediaPipeLoading) return;
-  gestureState.mediaPipeLoading = true;
-  dom.winnerMediaPipeBadge.textContent = 'Memuat model...';
-
-  const loaded = await loadMediaPipeScript();
-  gestureState.mediaPipeLoading = false;
-
-  if (!loaded || typeof window.Hands === 'undefined') {
-    dom.winnerMediaPipeBadge.textContent = 'Offline (pakai tombol)';
-    showToast('Model pelacak jari tidak termuat. Gunakan klik opsi A sampai D atau tombol 1 sampai 4.', 'info');
+  if (gestureState.mediaPipeLoading) {
+    setGestureStatusBadge('Memuat model jari...', 'badge-info');
     return;
   }
+
+  gestureState.mediaPipeLoading = true;
+  gestureState.mediaPipeFailed = false;
+  setGestureStatusBadge('Memuat model jari...', 'badge-info');
 
   try {
-    gestureState.hands = new window.Hands({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-    });
-    gestureState.hands.setOptions({
-      maxNumHands: 1,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.6,
-      minTrackingConfidence: 0.55
-    });
-    gestureState.hands.onResults(onHandResults);
-    dom.winnerMediaPipeBadge.textContent = 'Deteksi Jari Aktif';
-    startCameraProcessingLoop();
+    gestureState.landmarker = await createHandLandmarkerInstance();
+    gestureState.consecutiveErrors = 0;
+    gestureState.lastVideoTime = -1;
+    if (gestureState.active && gestureState.targetMode) {
+      setGestureStatusBadge(`Deteksi Jari Aktif (${gestureState.delegate})`, 'badge-online');
+      startCameraProcessingLoop();
+    }
   } catch (err) {
-    dom.winnerMediaPipeBadge.textContent = 'Model gagal';
-    console.warn('Init MediaPipe gagal:', err);
+    gestureState.mediaPipeFailed = true;
+    setGestureStatusBadge('Model gagal dimuat', 'badge-error');
+    console.error('Gagal memuat HandLandmarker:', err);
+    showToast('Model deteksi jari gagal dimuat. Periksa koneksi internet atau gunakan tombol opsi A sampai D.', 'error');
+  } finally {
+    gestureState.mediaPipeLoading = false;
   }
 }
 
 function startCameraProcessingLoop() {
   if (gestureState.animFrameId) cancelAnimationFrame(gestureState.animFrameId);
-  async function processFrame() {
-    if (!gestureState.active || !gestureState.targetMode) return;
+  gestureState.lastVideoTime = -1;
+
+  function processFrame() {
+    if (!gestureState.active || !gestureState.targetMode || !gestureState.landmarker) return;
+
     const video = gestureState.targetMode === 'test' ? dom.testCamVideo : dom.winnerTeacherCamVideo;
-    if (video && video.readyState >= 2 && video.videoWidth && !gestureState.isSendingFrame && gestureState.hands) {
-      gestureState.isSendingFrame = true;
-      try {
-        await gestureState.hands.send({ image: video });
-      } catch (_) {}
-      gestureState.isSendingFrame = false;
+    if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+      if (video.currentTime !== gestureState.lastVideoTime) {
+        gestureState.lastVideoTime = video.currentTime;
+        const now = performance.now();
+        const ts = now > gestureState.lastTimestampMs ? now : gestureState.lastTimestampMs + 1;
+        gestureState.lastTimestampMs = ts;
+
+        try {
+          const results = gestureState.landmarker.detectForVideo(video, ts);
+          gestureState.consecutiveErrors = 0;
+          onHandResults(results);
+        } catch (err) {
+          gestureState.consecutiveErrors += 1;
+          console.warn('[HandLandmarker] Gagal memproses frame:', err?.message || err);
+          if (gestureState.consecutiveErrors >= 10) {
+            setGestureStatusBadge('Deteksi berhenti (pakai tombol)', 'badge-error');
+            showToast('Deteksi jari terhenti. Gunakan klik opsi A sampai D atau tombol 1 sampai 4.', 'error');
+            return;
+          }
+        }
+      }
     }
+
     gestureState.animFrameId = requestAnimationFrame(processFrame);
   }
+
   gestureState.animFrameId = requestAnimationFrame(processFrame);
 }
 
@@ -2247,6 +2304,34 @@ const HAND_CONNECTIONS = [
   [0, 17]
 ];
 
+function smoothGesture(rawInfo) {
+  const buf = gestureState.recentOptions;
+  buf.push(rawInfo.option || '');
+  if (buf.length > 5) buf.shift();
+
+  const counts = {};
+  for (const item of buf) {
+    if (!item) continue;
+    counts[item] = (counts[item] || 0) + 1;
+  }
+
+  let bestOpt = null;
+  let bestCount = 0;
+  for (const [opt, cnt] of Object.entries(counts)) {
+    if (cnt > bestCount) {
+      bestOpt = opt;
+      bestCount = cnt;
+    }
+  }
+
+  if (bestOpt && bestCount >= 3) {
+    const names = { A: '1 jari (telunjuk)', B: '2 jari', C: '3 jari', D: rawInfo.fingers === 5 ? 'Telapak terbuka' : '4 jari' };
+    const fingers = { A: 1, B: 2, C: 3, D: rawInfo.fingers === 5 ? 5 : 4 };
+    return { option: bestOpt, fingers: fingers[bestOpt], name: names[bestOpt] };
+  }
+  return { option: null, fingers: rawInfo.fingers, name: rawInfo.name };
+}
+
 function onHandResults(results) {
   if (!gestureState.active || !gestureState.targetMode) return;
   const isTest = gestureState.targetMode === 'test';
@@ -2254,20 +2339,30 @@ function onHandResults(results) {
   const video = isTest ? dom.testCamVideo : dom.winnerTeacherCamVideo;
   if (!canvas || !video || !video.videoWidth) return;
 
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+  }
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-    const lm = results.multiHandLandmarks[0];
+  const landmarksList = results?.landmarks || results?.multiHandLandmarks;
+  if (landmarksList && landmarksList.length > 0) {
+    const lm = landmarksList[0];
     drawHandSkeleton(ctx, lm, canvas.width, canvas.height);
-    const info = classifyFingers(lm);
+    const info = smoothGesture(classifyFingers(lm));
     if (isTest) handleTestGesture(info);
     else handleWinnerGesture(info);
   } else {
-    if (isTest) handleNoTestGesture();
-    else if (!gestureState.isLocked) handleNoGesture();
+    gestureState.recentOptions = [];
+    const now = Date.now();
+    if (isTest) {
+      if (gestureState.testOption && now - gestureState.testLastSeenOptionAt < 350) return;
+      handleNoTestGesture();
+    } else if (!gestureState.isLocked) {
+      if (gestureState.currentOption && now - gestureState.lastSeenOptionAt < 350) return;
+      handleNoGesture();
+    }
   }
 }
 
@@ -2297,7 +2392,7 @@ function isFingerExtended(lm, tipIdx, pipIdx, mcpIdx) {
   const dTip = Math.hypot(lm[tipIdx].x - wrist.x, lm[tipIdx].y - wrist.y);
   const dPip = Math.hypot(lm[pipIdx].x - wrist.x, lm[pipIdx].y - wrist.y);
   const dMcp = Math.hypot(lm[mcpIdx].x - wrist.x, lm[mcpIdx].y - wrist.y);
-  return dTip > dPip * 1.06 && dTip > dMcp * 1.25;
+  return dTip > dPip * 1.05 && dTip > dMcp * 1.15;
 }
 
 function classifyFingers(lm) {
@@ -2323,10 +2418,12 @@ function classifyFingers(lm) {
 function handleWinnerGesture(gesture) {
   if (gestureState.isLocked) return;
   if (!gesture.option) {
+    if (gestureState.currentOption && Date.now() - gestureState.lastSeenOptionAt < 350) return;
     handleNoGesture();
     return;
   }
 
+  gestureState.lastSeenOptionAt = Date.now();
   gestureState.currentFingers = gesture.fingers;
   dom.gestureIconLarge.textContent = gesture.option;
   dom.gestureNameLabel.textContent = `${gesture.name} terdeteksi`;
@@ -2390,9 +2487,11 @@ dom.btnManualLockGesture.addEventListener('click', () => {
 
 function handleTestGesture(gesture) {
   if (!gesture.option) {
+    if (gestureState.testOption && Date.now() - gestureState.testLastSeenOptionAt < 350) return;
     handleNoTestGesture();
     return;
   }
+  gestureState.testLastSeenOptionAt = Date.now();
   gestureState.testFingers = gesture.fingers;
   dom.testGestureIcon.textContent = gesture.option;
   dom.testGestureName.textContent = `${gesture.name} terdeteksi`;
